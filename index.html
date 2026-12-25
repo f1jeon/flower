@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>для саши 🩵</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#win{position:fixed;left:5%;right:5%;bottom:calc(env(safe-area-inset-bottom,0px) + 7vh);max-width:520px;margin:auto;height:158px;background:#0d0f13;border:1px solid #1d2027;border-radius:14px;overflow:hidden;font:11.5px/19px 'JetBrains Mono',monospace;color:#c6ccd6;animation:up .7s ease-out both}
+@keyframes up{from{opacity:0;transform:translateY(40px)}}
+#bar{height:42px;display:flex;align-items:center;gap:7px;padding:0 13px;border-bottom:1px solid #1a1d23;color:#6b717d}
+#bar i{width:10px;height:10px;border-radius:50%;background:#ff5f57}
+#bar i:nth-child(2){background:#febc2e}#bar i:nth-child(3){background:#28c840}
+#bar span{margin-left:8px}
+#bar button{margin-left:auto;background:none;border:0;color:inherit;font-size:21px}
+#view{height:115px;overflow:hidden}
+#code div{white-space:pre;height:19px}#code .on{background:#171a23}
+#code em{display:inline-block;width:27px;margin-right:11px;text-align:right;font-style:normal;color:#3b404b}
+.k{color:#f7679b}.f{color:#74b2f5}.n{color:#eda45f}.s{color:#97d189}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="win">
+<div id="bar"><i></i><i></i><i></i><span>bouquet.py — main()</span><button id="x" aria-label="Закрыть">×</button></div>
+<div id="view"><div id="code"></div></div>
+</div>
+<script>
+const WORD = "люблю сашу ";   // ← здесь можно вписать своё, например "Аня люблю "
+const LOOP = 30;          // длина всей анимации в секундах
+const FADE = LOOP - 4.5;  // когда букет начинает рассыпаться
+
+const SRC = `import math
+
+WORD = "${WORD}"
+LAYERS = [(3, 1.28, .32), (3, 1.25, .46)]
+
+def petal(layer, i, u, v, bloom):
+    k, length, wide = LAYERS[layer]
+    phi = 2 * math.pi * i / k + layer * math.pi / 3
+    tilt = mix(0.22, 0.55, ease(bloom))
+    a = tilt + mix(-0.35, 1.60, ease(bloom)) * u ** 2.5
+    width = length * wide * math.sin(math.pi * u ** 0.8)
+    return rotate(phi, along(u * length, a), v * width)
+
+def shade(normal, light=(-0.45, -0.70, 0.55)):
+    diffuse = max(0.0, dot(normal, light))
+    rim = (1 - abs(normal.y)) ** 2 * 0.35
+    return 0.10 + 0.78 * diffuse + rim
+
+def render(screen, t):
+    bloom = ease((t - 0.7) / 4.3)
+    zbuf = [[math.inf] * screen.cols for _ in range(screen.rows)]
+    for layer, (k, _, _) in enumerate(LAYERS):
+        for i in range(k):
+            for u, v in grid(16, 13):
+                p, n = petal(layer, i, u, v, bloom), normal(layer, u, v)
+                x, y, depth = project(p, yaw=t * 0.45)
+                if depth < zbuf[y][x]:
+                    zbuf[y][x] = depth
+                    ch = WORD[(x + y * 3) % len(WORD)]
+                    screen.put(x, y, ch, blue(shade(n)))
+    screen.glow(radius=5, strength=0.55)
+
+def dissolve(screen, t):
+    for p in screen.particles():
+        p.vx += 60 * dt
+        p.x += p.vx * dt
+        p.y += math.sin(t * 3 + p.phase) * 18 * dt
+        p.fade(1.7)
+
+def main():
+    screen = Screen(title="для саши:")
+    while screen.open:
+        t = screen.time % ${LOOP}
+        render(screen, t) if t < ${FADE} else dissolve(screen, t)
+        screen.flip(fps=60)
+`.split('\n').slice(0,46);
+
+const $ = id => document.getElementById(id);
+const rx = /("[^"]*")|\b(def|return|for|in|if|else|while|import)\b|(\.?\b\d+(?:\.\d+)?)|([A-Za-z_]\w*)(?=\()/g;
+$('code').innerHTML = SRC.map((l,i) => '<div><em>'+(i+1)+'</em>'+l.replace(/&/g,'&amp;').replace(/</g,'&lt;')
+  .replace(rx,(m,s,k,n,f)=>`<span class="${s?'s':k?'k':n?'n':'f'}">${m}</span>`)+'</div>').join('');
+const lines = $('code').children;
+
+const cv = $('c'), ctx = cv.getContext('2d');
+const half = document.createElement('canvas'), small = document.createElement('canvas');
+const hx = half.getContext('2d'), sx = small.getContext('2d');
+const COLORS = [[0,14,30,60],[.2,45,85,140],[.35,88,145,205],[.5,132,188,235],[.65,168,213,247],[.8,205,234,253],[1,248,253,255]];
+const N = 20, chars = [...new Set((WORD.replace(/ /g,'') + ':;~=*'))];
+let W,H,cw,ch,cols,rows,R,cx,cy,sw,sh,atlas,zb,lv,parts=null;
+
+function color(q){
+  let i = 1; while (i < COLORS.length-1 && q > COLORS[i][0]) i++;
+  const a = COLORS[i-1], b = COLORS[i], f = (q-a[0])/(b[0]-a[0]);
+  return `rgb(${[1,2,3].map(j => a[j]+(b[j]-a[j])*f|0)})`;
+}
+function resize(){
+  const d = Math.min(devicePixelRatio||1, 2.5);
+  W = cv.width = innerWidth*d|0; H = cv.height = innerHeight*d|0;
+  cw = Math.max(3.8, Math.min(innerWidth,540)/93)*d; ch = cw*1.26;
+  cols = Math.ceil(W/cw); rows = Math.ceil(H/ch);
+  const top = $('win').offsetTop*d;
+  R = Math.min(W*.42, top*.35, 300*d); cx = W/2; cy = top*.5 + R*.12;
+  zb = new Float32Array(cols*rows); lv = new Int8Array(cols*rows); parts = null;
+  half.width = W>>2; half.height = H>>2; small.width = W>>3; small.height = H>>3;
+  sw = Math.ceil(cw*1.3); sh = Math.ceil(ch*1.2);
+  atlas = document.createElement('canvas'); atlas.width = sw*chars.length; atlas.height = sh*(N+10);
+  const a = atlas.getContext('2d');
+  a.font = `700 ${cw*1.6}px 'JetBrains Mono', monospace`; a.textAlign = 'center'; a.textBaseline = 'middle';
+  for (let l = 0; l <= N+9; l++){
+    a.fillStyle = l === N ? '#ffe98a' : l === N+1 ? '#ffb347' : l > N ? `rgb(${40+(l-N-2)*14},${90+(l-N-2)*19},${78+(l-N-2)*15})` : color(l/(N-1));
+    chars.forEach((c,i) => a.fillText(c, i*sw+sw/2, l*sh+sh/2));
+  }
+}
+const ease = x => (x = Math.max(0, Math.min(1, x)), x*x*(3-2*x));
+const TEPALS = [[1.28,.32,0,0],[1.25,.46,1.047,.03]];  // длина, ширина, поворот, подъём
+const CE = Math.cos(.3), SE = Math.sin(.3);
+// букет: [центр], [куда смотрит], размер, задержка раскрытия (99 = бутон)
+const LILIES = [
+  [[0,.74,-.05], [0,.62,.78], .54, .6],
+  [[-.56,.36,.02], [-.6,.45,.66], .52, .3],
+  [[.57,.38,0], [.6,.45,.66], .52, .9],
+  [[-.03,.06,.32], [-.05,.22,.97], .58, 0],
+  [[.42,.92,-.2], [.4,.9,.2], .4, 99],
+  [[-.48,.86,-.2], [-.4,.9,.2], .36, 99]
+];
+const KY = -.56;  // высота банта
+const bez = (a,b,c,u) => a*(1-u)*(1-u) + 2*b*u*(1-u) + c*u*u;
+
+function build(t){
+  zb.fill(-1e9); lv.fill(-1);
+  const grow = .08 + .92*ease(t/1.8), light = Math.min(1, t/1.2), r0 = R*grow;
+  const yaw = .42*Math.sin(t*.62), yc = Math.cos(yaw), ys = Math.sin(yaw);
+  function plot(x,y,z,level,shade){
+    const X = x*yc + z*ys, Z = z*yc - x*ys;
+    const up = y*CE - Z*SE, dep = y*SE + Z*CE, p = 1/(1-dep*.12);
+    const i = (cx + X*r0*p)/cw|0, j = (cy - up*r0*p)/ch|0;
+    if (i<0 || j<0 || i>=cols || j>=rows) return;
+    const k = j*cols+i; if (dep <= zb[k]) return;
+    zb[k] = dep;
+    lv[k] = level >= 0 ? level : Math.max(0, Math.min(N-1, shade*light/1.12*N|0));
+  }
+  const green = g => N+2 + Math.max(0, Math.min(7, g*light*8|0));
+
+  LILIES.forEach(([C, A, size, delay], f) => {
+    const bloom = delay > 9 ? .03 : ease((t-.6-delay*1.5)/5);
+    const al = Math.hypot(...A), [ax,ay,az] = A.map(n => n/al);
+    const ul = Math.hypot(ax, ay), ux = ay/ul, uy = -ax/ul;
+    const vx = uy*az, vy = -ux*az, vz = ux*ay - uy*ax;
+    const dot3 = (x,y,z,level,shade) => plot(C[0] + size*(x*ux + y*ax + z*vx),
+      C[1] + size*(x*uy + y*ay + z*vy), C[2] + size*(y*az + z*vz), level, shade);
+    TEPALS.forEach(([len,wide,off,lift]) => {
+      const tilt = .22 + .33*bloom, curl = -.35 + 1.95*bloom;
+      const nu = Math.ceil(len*size*r0/cw*1.4)+4, nv = Math.ceil(len*wide*size*r0/cw*1.8)+4;
+      for (let i = 0; i < 3; i++){
+        const phi = i*2.0944 + off + f*.9, cp = Math.cos(phi), sp = Math.sin(phi);
+        let r = 0, h = lift;
+        for (let a = 1; a <= nu; a++){
+          const u = a/nu, an = tilt + curl*u*u*Math.sqrt(u), s = Math.sin(an), c = Math.cos(an);
+          r += len/nu*s; h += len/nu*c;
+          const w = len*wide*Math.pow(Math.max(.05, Math.sin(Math.PI*Math.pow(u,.8))), .9);
+          for (let b = 0; b <= nv; b++){
+            const v = b/nv - .5, e = Math.abs(v), q = e*w*.4, rr = r - q*c, side = v*w;
+            const nt = v > 0 ? -.4 : .4;
+            const lx = (-c*cp - nt*sp)/1.077, ly = s/1.077, lz = (-c*sp + nt*cp)/1.077;
+            const wx = lx*ux + ly*ax + lz*vx, wy = lx*uy + ly*ay + lz*vy, wz = ly*az + lz*vz;
+            let nx = wx*yc + wz*ys;
+            const nz = wz*yc - wx*ys;
+            let ny = wy*CE - nz*SE, nf = wy*SE + nz*CE;
+            if (nf < 0){ nx=-nx; ny=-ny; nf=-nf; }
+            let shade = .34 + .5*Math.max(0, -.45*nx + .70*ny + .55*nf) + (1-nf)*(1-nf)*.25;
+            shade *= .55 + .45*Math.min(1, u*2.2);
+            if (e > .39) shade += .26;                   // светлая кайма
+            else if (e < .045 && u < .85) shade *= .6;   // прожилка
+            dot3(rr*cp - side*sp, h + q*s, rr*sp + side*cp, -1, shade);
+          }
+        }
+      }
+    });
+    const open = ease((bloom-.3)/.7);
+    if (open > 0) for (let j = 0; j < 7; j++){       // тычинки и пестик
+      const pistil = j === 6, phi = j*1.047 + .5 + f, cp = Math.cos(phi), sp = Math.sin(phi);
+      const len = (pistil ? 1.22 : 1.04)*(.55 + .45*open);
+      let r = 0, h = 0;
+      for (let a = 1; a <= 36; a++){
+        const an = pistil ? .1 : .62 - .4*a/36;
+        r += len/36*Math.sin(an); h += len/36*Math.cos(an);
+        dot3(r*cp, h, r*sp, 18);
+      }
+      for (let m = -.07; m <= .07; m += .025)
+        for (let n = -.025; n <= .025; n += .025)
+          dot3(r*cp - m*sp + n*cp, h + .02, r*sp + m*cp + n*sp, pistil ? 19 : N);
+    }
+  });
+  // стебли
+  LILIES.forEach(([C]) => {
+    for (let k = 0; k <= 90; k++){
+      const u = k/90, x = bez(C[0], C[0]*.2, 0, u), y = bez(C[1], C[1]*.4, KY, u), z = bez(C[2]-.12, -.1, 0, u);
+      for (let o = -1; o <= 1; o++){
+        plot(x + o*.014, y, z, green(.5 + o*.12));
+        plot(-C[0]*.36*u + o*.014, KY - .58*u, 0, green(.4 + o*.1));
+      }
+    }
+  });
+  // листья
+  [[-.98,.22],[.98,.12],[-.8,.74],[.82,.68],[-.66,-.3],[.68,-.34]].forEach(([tx,ty], n) => {
+    const l = Math.hypot(tx, ty-KY), px = -(ty-KY)/l, py = tx/l;
+    for (let k = 0; k <= 70; k++){
+      const u = k/70, x = bez(0, tx*.35, tx, u), y = bez(KY, ty+.18, ty, u), w = .095*Math.sin(Math.PI*Math.pow(u,.8));
+      for (let b = -1; b <= 1; b += .2)
+        plot(x + px*b*w, y + py*b*w, n < 4 ? -.3 : .06, green(Math.abs(b) < .15 ? .3 : .45 + .25*u + (b > 0 ? .2 : 0)));
+    }
+  });
+  // бант
+  for (let k = 0; k < 140; k++){
+    const a = k/140*6.2832, c = Math.cos(a), s = Math.sin(a);
+    for (let w = .62; w <= 1.001; w += .095)
+      for (const side of [-1,1]) plot(side*(.19 + .19*c*w), KY + .095*s*w + .035*(1+c), .14, -1, .72 + .3*s);
+  }
+  for (let k = 0; k <= 40; k++){
+    const u = k/40;
+    for (let o = -1; o <= 1; o += .25)
+      for (const side of [-1,1]) plot(side*(.03 + .22*u) + o*(.025 + .025*u), KY - .4*u, .13, -1, .8 - .25*u + o*.12);
+  }
+  for (let x = -.06; x <= .06; x += .012)
+    for (let y = -.048; y <= .048; y += .012)
+      if (x*x/.0036 + y*y/.0023 <= 1) plot(x, KY + y, .18, -1, .85 + y*3);
+}
+function glyph(k){
+  const x = k%cols, y = k/cols|0, l = lv[k];
+  let c = WORD[(x + y*3) % WORD.length];
+  if (c === ' ') c = l<6 ? ':' : l<8 ? ';' : l<9 ? '~' : l<10 ? '=' : '*';
+  return chars.indexOf(c)*sw;
+}
+function put(gx, l, x, y){ ctx.drawImage(atlas, gx, l*sh, sw, sh, x, y, sw, sh); }
+
+let start = performance.now(), prev = start, scroll = 6, active = -1;
+const KEYS = [[0,6],[FADE*.25,14],[FADE*.4,20],[FADE-.3,32],[FADE+.3,38],[LOOP-1.4,46],[LOOP,46]];
+function frame(now){
+  const t = ((now-start)/1000) % LOOP, dt = Math.min(.05, (now-prev)/1000); prev = now;
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  if (t < FADE){
+    parts = null; build(t);
+    for (let k = 0; k < lv.length; k++) if (lv[k] >= 0) put(glyph(k), lv[k], k%cols*cw, (k/cols|0)*ch);
+  } else {
+    if (!parts){
+      build(FADE); parts = [];
+      for (let k = 0; k < lv.length; k++) if (lv[k] >= 0){
+        const x = k%cols*cw;
+        parts.push({x, y:(k/cols|0)*ch, g:glyph(k), l:lv[k], a:1, p:Math.random()*6.3,
+          vx:(Math.random()-.3)*W*.05, vy:(Math.random()-.5)*W*.05,
+          wait:Math.max(0, (cx+R-x)/(2*R))*1.1 + Math.random()*.2});
+      }
+    }
+    for (const p of parts){
+      if (t-FADE > p.wait){
+        p.vx += W*.13*dt; p.x += p.vx*dt;
+        p.y += (Math.sin(t*3+p.p)*W*.035 + p.vy)*dt;
+        p.a -= dt/1.7;
+      }
+      if (p.a > 0){ ctx.globalAlpha = p.a; put(p.g, p.l, p.x, p.y); }
+    }
+  }
+  // свечение
+  hx.clearRect(0,0,half.width,half.height); hx.drawImage(cv,0,0,half.width,half.height);
+  sx.clearRect(0,0,small.width,small.height); sx.drawImage(half,0,0,small.width,small.height);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = .4; ctx.drawImage(half,0,0,W,H);
+  ctx.globalAlpha = .32; ctx.drawImage(small,0,0,W,H);
+  // код
+  let i = 1; while (i < KEYS.length-1 && t > KEYS[i][0]) i++;
+  const [t0,l0] = KEYS[i-1], [t1,l1] = KEYS[i], line = l0 + (l1-l0)*(t-t0)/(t1-t0);
+  scroll += (line-scroll)*Math.min(1, dt*7);
+  $('code').style.transform = `translateY(${-Math.max(0, scroll-3)*19}px)`;
+  const cur = Math.round(line)-1;
+  if (cur !== active){ lines[active]?.classList.remove('on'); lines[cur]?.classList.add('on'); active = cur; }
+  requestAnimationFrame(frame);
+}
+
+let tg;
+function initTelegram(){
+  tg = window.Telegram?.WebApp; if (!tg) return;
+  tg.ready(); tg.expand();
+  if (tg.isVersionAtLeast('6.1')){ tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); }
+  if (tg.isVersionAtLeast('7.7')) tg.disableVerticalSwipes();
+  if (tg.isVersionAtLeast('8.0') && ['ios','android'].includes(tg.platform)) tg.requestFullscreen();
+}
+const s = document.createElement('script');
+s.src = 'https://telegram.org/js/telegram-web-app.js'; s.onload = initTelegram;
+document.head.appendChild(s);
+$('x').onclick = () => tg && tg.platform !== 'unknown' ? tg.close() : $('win').style.visibility = 'hidden';
+
+addEventListener('resize', resize);
+Promise.race([document.fonts.load("700 12px 'JetBrains Mono'", WORD), new Promise(r => setTimeout(r, 1200))])
+  .catch(() => {}).then(() => { resize(); start = prev = performance.now(); requestAnimationFrame(frame); });
+</script>
+</body>
+</html>
